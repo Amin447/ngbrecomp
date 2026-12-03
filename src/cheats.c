@@ -120,9 +120,9 @@ static void poke_tick(void)
     }
 }
 
-#define N_CHEATS 10
+#define N_CHEATS 11
 /* infinite health, infinite ninpo, infinite essence, golden scarabs, infinite items, infinite projectiles,
- * all weapons, all armlets, all technique scrolls, one hit kill */
+ * all weapons, all armlets, all technique scrolls, one hit kill, auto block */
 static int s_cheat[N_CHEATS];
 
 int ngb_cheat(int which) { return which >= 0 && which < N_CHEATS ? s_cheat[which] : 0; }
@@ -130,7 +130,7 @@ void ngb_cheat_set(int which, int on)
 {
     static const char *const name[N_CHEATS] = { "infinite health", "infinite ninpo", "infinite essence", "golden scarabs",
                                                 "infinite items", "infinite projectiles", "all weapons",
-                                                "all armlets", "all technique scrolls", "one hit kill" };
+                                                "all armlets", "all technique scrolls", "one hit kill", "auto block" };
     if (which < 0 || which >= N_CHEATS)
         return;
     s_cheat[which] = which == 6 ? (on < 0 ? 0 : on > 2 ? 2 : on) : !!on;   /* All Weapons: 1 Level 1, 2 Max Level */
@@ -449,6 +449,22 @@ static void damage_apply(void);
 void sub_001E1680(void)
 {
     uint32_t target = MEM32(esp + 4);
+    if (s_cheat[10] && target == 0x4B4E50) {             /* Auto Block: a hit on Ryu takes nothing from him */
+        uint16_t seg[8], sum = MEM16(0x58A566);
+        for (int i = 0; i < 8; i++)
+            seg[i] = MEM16(0x58A534 + 2 * i);
+        damage_apply();
+        if (MEM16(0x58A566) != sum) {
+            for (int i = 0; i < 8; i++)
+                MEM16(0x58A534 + 2 * i) = seg[i];
+            MEM16(0x58A566) = sum;
+            cheat_wrote();
+            SET_LO8(eax, 0);                             /* (not killed) */
+            if (getenv("NGB_CHEAT_LOG"))
+                fprintf(stderr, "[CHEAT] auto block: hit on Ryu taken back\n");
+        }
+        return;
+    }
     if (!s_cheat[9] || target == 0x4B4E50 || !MEM8(target + 0x27F0)) {
         damage_apply();
         return;
