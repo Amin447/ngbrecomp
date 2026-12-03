@@ -67,6 +67,7 @@ enum { ROW_SCREEN, ROW_MOVIE, ROW_PC, ROW_DEFAULT, ROW_EXIT,
        ROW_MISSIONS, ROW_ARCADE, ROW_MOVIES, ROW_UNLOCKS, ROW_LOADDETAIL, ROW_RTHREAD, ROW_INTERCEPT,
        ROW_ALLWEAP, ROW_ESSCHARGE, ROW_CUTSKIP, ROW_RESPONSIVE, ROW_ALLARM, ROW_ALLSCROLL, ROW_ONEHIT,
        ROW_HUDSTYLE, ROW_HUDASPECT, ROW_TALISMAN, ROW_CROSSHAIR, ROW_INTERP, ROW_SHURIKEN,
+       ROW_AUTOBLOCK, ROW_DMGMULT, ROW_FASTUT,
 };
 
 static int is_ours(int page) { return page >= PAGE_GFX && page < PAGE_GFX + N_OURS; }
@@ -85,10 +86,10 @@ static const uint8_t s_rows_sound[] = { ROW_POSAUDIO, ROW_AUDIOOUT };
 static const uint8_t s_rows_game[] = { ROW_QUICKSCALE, ROW_QUICKFREEZE, ROW_INTERCEPT, ROW_ESSCHARGE, ROW_CUTSKIP, ROW_RESPONSIVE, ROW_CROSSHAIR,
                                       ROW_SHURIKEN };   /* (Talisman of Rebirth: equipped from the item page, src/talisman.c) */
 static const uint8_t s_rows_cheat[] = { ROW_HEALTH, ROW_NINPO, ROW_ESSENCE, ROW_SCARABS, ROW_INFITEMS, ROW_INFAMMO,
-                                        ROW_ONEHIT, ROW_UNLOCKS };
+                                        ROW_ONEHIT, ROW_AUTOBLOCK, ROW_FASTUT, ROW_UNLOCKS };
 static const uint8_t s_rows_ctrl[] = { ROW_BACK };   /* (under the Controls panel, src/pause_tab.c: a page has a row) */
 static const uint8_t s_rows_unl[] = { ROW_ALLDIFF, ROW_ALLCOST, ROW_MISSIONS, ROW_ARCADE, ROW_MOVIES, ROW_ALLWEAP,
-                                      ROW_ALLARM, ROW_ALLSCROLL };
+                                      ROW_ALLARM, ROW_ALLSCROLL, ROW_DMGMULT };
 static const struct { const uint8_t *kinds; int n; } s_ours[N_OURS] = {
     { s_rows_gfx, (int)sizeof s_rows_gfx },
     { s_rows_disp, (int)sizeof s_rows_disp },
@@ -137,6 +138,13 @@ static const struct { const uint8_t *kinds; int n; } s_ours[N_OURS] = {
 #define T_ALLWEAP0 0x20212            /* + 0..2: All Weapons' Off, Level 1, Max Level (#268) */
 #define T_SHURIKEN 0x20215            /* Shuriken Icon (src/hud.c, #276) */
 #define D_SHURIKEN 0x20216
+#define T_AUTOBLOCK 0x20217           /* Auto Block (a cheat, src/intercept.c) */
+#define D_AUTOBLOCK 0x20218
+#define T_DMGMULT  0x20219            /* Damage Multiplier (a cheat, src/cheats.c) and its choices */
+#define D_DMGMULT  0x2021A
+#define T_DMGMULT0 0x2021B            /* + 0..8: Off, x2, x3, x4, x5, x10, x20, x50, x100 */
+#define T_FASTUT   0x20224            /* Fast UT Charge (a cheat, src/ut_charge.c) */
+#define D_FASTUT   0x20225
 #define T_AUDIOOUT 0x201CF            /* Audio Output: Auto, Stereo, 5.1 (src/audio) */
 #define D_AUDIOOUT 0x201D0
 #define T_AUTO     0x201D1
@@ -315,6 +323,15 @@ static const struct { uint32_t id; const char *text; } s_text[] = {
     { D_ALLSCROLL, "The Izuna Drop, Counter Attack and Guillotine Throw scrolls. Turned off, they are taken back." },
     { T_ONEHIT, "One Hit Kill" },
     { D_ONEHIT, "Any hit that hurts an enemy or a boss kills it. For this session only." },
+    { T_AUTOBLOCK, "Auto Block" },
+    { D_AUTOBLOCK, "Every hit on Ryu is guarded, as if guard were held. For this session only." },
+    { T_DMGMULT, "Damage Multiplier" },
+    { D_DMGMULT, "The damage Ryu's attacks do to enemies, multiplied. For this session only." },
+    { T_DMGMULT0 + 0, "Off" }, { T_DMGMULT0 + 1, "x2" }, { T_DMGMULT0 + 2, "x3" },
+    { T_DMGMULT0 + 3, "x4" }, { T_DMGMULT0 + 4, "x5" }, { T_DMGMULT0 + 5, "x10" },
+    { T_DMGMULT0 + 6, "x20" }, { T_DMGMULT0 + 7, "x50" }, { T_DMGMULT0 + 8, "x100" },
+    { T_FASTUT, "Fast UT Charge" },
+    { D_FASTUT, "Holding the charge for half a second charges the Ultimate Technique fully. For this session only." },
     { D_RESPONSIVE, "Start at the title, in a cutscene's opening wait and after equipping in the pause menu works at once." },
     { T_INTERCEPT0 + 0, "Off" }, { T_INTERCEPT0 + 1, "Black" }, { T_INTERCEPT0 + 2, "Hurricane" },
     { T_ANISO0 + 0, "Off" }, { T_ANISO0 + 1, "2x" }, { T_ANISO0 + 2, "4x" },
@@ -447,7 +464,7 @@ static uint32_t make_labels(const uint8_t *kinds, int n)
                                    T_AUDIOOUT, T_MISSIONS, T_ARCADE, T_MOVIES, T_UNLOCKS, T_LOADDETAIL, T_RTHREAD,
                                    T_INTERCEPT, T_ALLWEAP, T_ESSCHARGE, T_CUTSKIP, T_RESPONSIVE, T_ALLARM,
                                    T_ALLSCROLL, T_ONEHIT, T_HUDSTYLE, T_HUDASPECT, T_TALISMAN,
-                                   T_CROSSHAIR, T_INTERP, T_SHURIKEN };
+                                   T_CROSSHAIR, T_INTERP, T_SHURIKEN, T_AUTOBLOCK, T_DMGMULT, T_FASTUT };
     uint32_t va = xbox_HeapAlloc(4 * n, 4);
     for (int i = 0; i < n; i++)
         MEM32(va + 4 * i) = id[kinds[i]];
@@ -912,6 +929,9 @@ static uint32_t pc_value_id(int row, uint32_t movie_id)
     case ROW_ALLARM: return ngb_pc_setting(37) ? T_ON : T_OFF;
     case ROW_ALLSCROLL: return ngb_pc_setting(38) ? T_ON : T_OFF;
     case ROW_ONEHIT: return ngb_pc_setting(39) ? T_ON : T_OFF;
+    case ROW_AUTOBLOCK: return ngb_pc_setting(51) ? T_ON : T_OFF;
+    case ROW_DMGMULT: return T_DMGMULT0 + (uint32_t)ngb_pc_setting(52);
+    case ROW_FASTUT: return ngb_pc_setting(53) ? T_ON : T_OFF;
     case ROW_MISSIONS:
     case ROW_ARCADE:
     case ROW_MOVIES:  return ngb_pc_setting(26 + kind_unlock(row_kind(row))) ? T_YES : T_NO;
@@ -988,6 +1008,9 @@ static int pc_value_change(int row, int delta)
     case ROW_ALLARM: ngb_pc_set_setting(37, !ngb_pc_setting(37)); break;
     case ROW_ALLSCROLL: ngb_pc_set_setting(38, !ngb_pc_setting(38)); break;
     case ROW_ONEHIT: ngb_pc_set_setting(39, !ngb_pc_setting(39)); break;
+    case ROW_AUTOBLOCK: ngb_pc_set_setting(51, !ngb_pc_setting(51)); break;
+    case ROW_DMGMULT: ngb_pc_set_setting(52, (ngb_pc_setting(52) + (step > 0 ? 1 : 8)) % 9); break;
+    case ROW_FASTUT: ngb_pc_set_setting(53, !ngb_pc_setting(53)); break;
     case ROW_MISSIONS:
     case ROW_ARCADE:
     case ROW_MOVIES: {
@@ -2147,7 +2170,8 @@ void sub_00220870(void)
                                            D_RESPONSIVE & 0xFFFF, D_ALLARM & 0xFFFF, D_ALLSCROLL & 0xFFFF,
                                            D_ONEHIT & 0xFFFF, D_HUDSTYLE & 0xFFFF,
                                            D_HUDASPECT & 0xFFFF, D_TALISMAN & 0xFFFF, D_CROSSHAIR & 0xFFFF,
-                                           D_INTERP & 0xFFFF, D_SHURIKEN & 0xFFFF };
+                                           D_INTERP & 0xFFFF, D_SHURIKEN & 0xFFFF,
+                                           D_AUTOBLOCK & 0xFFFF, D_DMGMULT & 0xFFFF, D_FASTUT & 0xFFFF };
     RECOMP_ENTRY(0x00220870u);
     uint32_t out = ecx;
     uint32_t level = MEM16(0x8DE430), tab = MEM16(0x8DE4CC), row = MEM16(0x8DE468);

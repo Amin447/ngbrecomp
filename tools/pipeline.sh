@@ -54,3 +54,5 @@ echo "== recomp"
     --gen-dir "$here/src/recomp/gen" > "$here/recomp_log.txt" 2>&1 \
     || { tail -20 "$here/recomp_log.txt"; exit 1; }
 tail -3 "$here/recomp_log.txt"
+# Auto Block (a cheat, src/intercept.c) inside the generated hit on the player
+echo "== patch";   "$py" "$here/tools/patch_auto_block.py"

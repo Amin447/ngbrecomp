@@ -312,6 +312,21 @@ Debugging aids there: `NGB_CHEATS=111` turns them on at start, `NGB_POKE=addr:by
 writes guest memory every frame (only while the file `NGB_POKE_GATE` names exists, if set) and
 `NGB_MEMDUMP=<dir>` dumps the 64 MB of guest memory each time `<dir>/dump.now` appears.
 
+Auto Block (a cheat, `src/intercept.c`): when an attack reaches Ryu, sub_00018A60 asks sub_0001ACD0 how he
+takes it (1 the hit, 5 a guard, 0x0D an Intercept, the rest his state's own); a guard gives him the guard
+reaction, action 0x47, which takes no health unless the attack chips through a guard. With the cheat on,
+guard reads as held at the hit (0x47A568, set each frame while guard is pressed) and a plain hit becomes a
+guard -- only for Ryu: 0xDBA5F8 points at each character hit in turn. The reaction sub_00018A60 then picks
+from Ryu's reaction rules (sub_0003A5D0) is a guard only for actions 0x45, 0x47-0x49, 0xB8 and 0xBF; any other
+(a knockdown, a grab, a guard breaker) is made the game's own guarded reaction (0xFFFD: action 0x47, no new
+move) -- generated code, `tools/patch_auto_block.py`, run by `tools/pipeline.sh` -- and the damage functions
+(sub_001E1680, and sub_001E1970 for the hit's other route) take nothing from Ryu.
+
+Damage Multiplier (a cheat, the Unlocks page): the health a hit takes from anything but Ryu (sub_001E1680,
+the segments at the health block's +0x194), taken x2 to x100. Fast UT Charge (a cheat, `src/ut_charge.c`):
+while Ryu charges (action 0xB9) the count 0x5895E4 is put on the first mark (0x5895E6) at 250 ms and the
+second (0x5895E8) at 500 ms; sub_00023520 raises the level itself.
+
 Back from OPTIONS, RECOMP SETTINGS, ARCADE or MOVIE THEATER the main menu's cursor returns to
 the entry chosen (the game puts it on the place it was handed: ARCADE 4, MOVIE THEATER 5, OPTIONS and RECOMP
 SETTINGS 7). With All

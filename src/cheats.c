@@ -120,9 +120,10 @@ static void poke_tick(void)
     }
 }
 
-#define N_CHEATS 10
+#define N_CHEATS 12
 /* infinite health, infinite ninpo, infinite essence, golden scarabs, infinite items, infinite projectiles,
- * all weapons, all armlets, all technique scrolls, one hit kill */
+ * all weapons, all armlets, all technique scrolls, one hit kill, auto block (src/intercept.c), fast UT charge
+ * (src/ut_charge.c) */
 static int s_cheat[N_CHEATS];
 
 int ngb_cheat(int which) { return which >= 0 && which < N_CHEATS ? s_cheat[which] : 0; }
@@ -130,11 +131,27 @@ void ngb_cheat_set(int which, int on)
 {
     static const char *const name[N_CHEATS] = { "infinite health", "infinite ninpo", "infinite essence", "golden scarabs",
                                                 "infinite items", "infinite projectiles", "all weapons",
-                                                "all armlets", "all technique scrolls", "one hit kill" };
+                                                "all armlets", "all technique scrolls", "one hit kill", "auto block",
+                                                "fast ut charge" };
     if (which < 0 || which >= N_CHEATS)
         return;
     s_cheat[which] = which == 6 ? (on < 0 ? 0 : on > 2 ? 2 : on) : !!on;   /* All Weapons: 1 Level 1, 2 Max Level */
     fprintf(stderr, "[CHEAT] %s %s\n", name[which], !s_cheat[which] ? "off" : which == 6 ? (s_cheat[6] == 1 ? "level 1" : "max level") : "on");
+}
+
+/* Damage Multiplier: the damage Ryu's attacks do to enemies, times one of these (the choice an index, for
+ * this session only; applied in sub_001E1680 below). */
+static const int k_damage_mult[] = { 1, 2, 3, 4, 5, 10, 20, 50, 100 };
+#define N_DAMAGE_MULT (int)(sizeof k_damage_mult / sizeof k_damage_mult[0])
+static int s_damage_mult;
+
+int ngb_damage_mult_count(void) { return N_DAMAGE_MULT; }
+int ngb_damage_mult_of(int i) { return k_damage_mult[i >= 0 && i < N_DAMAGE_MULT ? i : 0]; }
+int ngb_damage_mult_index(void) { return s_damage_mult; }
+void ngb_damage_mult_set(int i)
+{
+    s_damage_mult = i >= 0 && i < N_DAMAGE_MULT ? i : 0;
+    fprintf(stderr, "[CHEAT] damage multiplier x%d\n", k_damage_mult[s_damage_mult]);
 }
 
 /* A cheat changed the game's state: its checksums taken anew, not compared (see above). */
@@ -445,12 +462,28 @@ loc_0015442B: ;
  * not had), +0x1C6 their sum; it returns 1 when the sum reaches 0, the enemy killed). A hit doing no damage
  * (guarded, or nothing to take) is left as the game has it; Ryu's are left alone. */
 static void damage_apply(void);
+static void damage_scale(uint32_t target, const uint16_t *seg, int mult);
 
 void sub_001E1680(void)
 {
     uint32_t target = MEM32(esp + 4);
+    if (s_cheat[10] && target == 0x4B4E50) {      /* Auto Block (src/intercept.c): a guarded attack takes nothing */
+        SET_LO8(eax, 0);
+        esp += 4;                                 /* (the function's ret) */
+        return;
+    }
     if (!s_cheat[9] || target == 0x4B4E50 || !MEM8(target + 0x27F0)) {
+        int mult = k_damage_mult[s_damage_mult];
+        uint16_t seg[8];
+        uint32_t block = MEM8(target + 0x27F0) * 0x210u + 0x58A3A0;
+        if (mult > 1 && target != 0x4B4E50 && block != 0x58A3A0)
+            for (int i = 0; i < 8; i++)
+                seg[i] = MEM16(block + 0x194 + 2 * i);
+        else
+            mult = 1;
         damage_apply();
+        if (mult > 1)
+            damage_scale(target, seg, mult);
         return;
     }
     uint32_t block = MEM8(target + 0x27F0) * 0x210u + 0x58A3A0;
@@ -468,6 +501,43 @@ void sub_001E1680(void)
     SET_LO8(eax, 1);
     if (getenv("NGB_CHEAT_LOG"))
         fprintf(stderr, "[CHEAT] one hit: block %u %u -> 0\n", (unsigned)MEM8(target + 0x27F0), (unsigned)before);
+}
+
+/* Damage Multiplier: what the hit took from the enemy's segments (seg: before it), taken again mult - 1 times
+ * more, from the last segments with health; the sum, its health bar and the kill (eax) follow. */
+static void damage_scale(uint32_t target, const uint16_t *seg, int mult)
+{
+    uint32_t b = MEM8(target + 0x27F0) * 0x210u + 0x58A3A0;
+    int taken = 0;
+    for (int i = 0; i < 8; i++) {
+        uint16_t now = MEM16(b + 0x194 + 2 * i);
+        if (seg[i] != 0xFFFF && now != 0xFFFF && now < seg[i])
+            taken += seg[i] - now;
+    }
+    if (taken <= 0)
+        return;                                   /* no damage: guarded, a miss */
+    uint16_t sum_before = MEM16(b + 0x1C6);
+    int more = taken * (mult - 1);
+    for (int i = 7; i >= 0 && more > 0; i--) {
+        uint16_t now = MEM16(b + 0x194 + 2 * i);
+        if (now == 0xFFFF || now == 0)
+            continue;
+        int sub = now < more ? now : more;
+        MEM16(b + 0x194 + 2 * i) = (uint16_t)(now - sub);
+        more -= sub;
+    }
+    int sum = 0;
+    for (int i = 0; i < 8; i++)
+        if (MEM16(b + 0x194 + 2 * i) != 0xFFFF)
+            sum += MEM16(b + 0x194 + 2 * i);
+    MEM16(b + 0x1C6) = (uint16_t)sum;
+    if (MEM8(0xD7D2B0) && MEM16(0xD7D2B2) == MEM16(target + 0x2774) && MEM16(0xD7D2B6) == sum_before)   /* its health bar */
+        MEM16(0xD7D2B6) = (uint16_t)sum;
+    SET_LO8(eax, sum == 0 ? 1 : 0);               /* sub_001E1680 returns 1 when the hit killed */
+    cheat_wrote();
+    if (getenv("NGB_CHEAT_LOG"))
+        fprintf(stderr, "[CHEAT] damage x%d: %d -> %d (health %u -> %d)\n", mult, taken, taken * mult,
+                (unsigned)sum_before, sum);
 }
 
 /* The game's sub_001E1680 (generated, src/manual_functions.json) */

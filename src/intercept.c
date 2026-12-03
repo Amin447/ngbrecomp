@@ -24,8 +24,11 @@
  */
 #define RECOMP_GENERATED_CODE
 #include "recomp_funcs.h"
+#include <stdio.h>
+#include <stdlib.h>
 
 int ngb_pc_setting(int which);   /* src/ingame_menu.c: 31 Intercept, 0 off, 1 Black, 2 Hurricane Pack */
+int ngb_cheat(int which);        /* src/cheats.c: 10 Auto Block */
 
 /* Ryu's Intercept moves in chr_dat2: four 12-byte records 0x30 apart from 0xF120, their bytes 2-3 the move
  * and 6-7 its kind; and the kind again at five more places, each after a 0x17 */
@@ -68,6 +71,52 @@ void ngb_intercept_frame(void)
     }
     for (int i = 0; i < 5; i++)
         MEM8(d + k_kind_at[i]) = k_kind[want][0];
+}
+
+/* Auto Block (a cheat, src/cheats.c): sub_0001ACD0 runs only when an attack reaches Ryu (sub_00018A60, the hit
+ * on the player, through sub_0001A560), and its answer is how he takes it: 1 the hit, 5 a guard (sub_00018A60
+ * then gives him the guard reaction, action 0x47, which takes no health unless the attack is one that chips
+ * through a guard), 0x0D an Intercept, the others his state's own. With the cheat on, guard reads as held when
+ * the hit comes (0x47A568, set each frame while guard is pressed, sub_00015FB0), and a plain hit (1) becomes a
+ * guard whatever led to it -- in the middle of an attack too. What the game decides after the answer is left to
+ * it: sub_00018A60 still turns a guard into a hit for the attacks that break one, and throws are handled before
+ * this (sub_0001A3F0). */
+/* sub_00018A60 and this function run for every character hit, not Ryu only: the game points 0xDBA5F8 (the
+ * object) and 0xDB9E9C (its control block) at each in turn. The cheat is for Ryu's (object 0x4B4E50). */
+static int auto_block_ryu(void)
+{
+    return ngb_cheat(10) && MEM32(0xDBA5F8) == 0x4B4E50;
+}
+
+static uint8_t auto_block(uint8_t answer)
+{
+    if (!auto_block_ryu())
+        return answer;
+    uint8_t to = answer == 1 ? 5 : answer;
+    if (getenv("NGB_CHEAT_LOG"))   /* NGB_CHEAT_LOG=1: every hit on Ryu and his answer */
+        fprintf(stderr, "[CHEAT] auto block: hit on Ryu, answer %u -> %u\n", (unsigned)answer, (unsigned)to);
+    return to;
+}
+
+/* Auto Block, after the answer: the reaction sub_00018A60 picks for Ryu (his reaction rules, sub_0003A5D0, from
+ * the answer and the attack) is a guard only when its action is one of these, the ones that take no health or
+ * only a guard's chip (the tables at 0x1A068 and 0x1A1F8); for any other -- a knockdown, a grab, an attack that
+ * breaks a guard -- the game would turn the guard back into a hit. With the cheat on, such a reaction is made the
+ * game's own guarded one (0xFFFD: action 0x47, no new move): tools/patch_auto_block.py calls this from
+ * sub_00018A60. 1 when the reaction is to be replaced. */
+int ngb_auto_block_on(void) { return auto_block_ryu(); }
+
+int ngb_auto_block_guard(uint8_t action)
+{
+    if (!auto_block_ryu())
+        return 0;
+    switch (action) {
+    case 0x45: case 0x47: case 0x48: case 0x49: case 0xB8: case 0xBF:
+        return 0;
+    }
+    if (getenv("NGB_CHEAT_LOG"))
+        fprintf(stderr, "[CHEAT] auto block: reaction %02X made a guard\n", (unsigned)action);
+    return 1;
 }
 
 /**
@@ -331,7 +380,7 @@ loc_0001AE30: ;
     if (CMP_AE(_fa, _fb)) goto loc_0001AF19; /* jae: above or equal (unsigned >=) */
 
 loc_0001AE3E: ;
-    eax = MEM32(0x47A568);
+    eax = MEM32(0x47A568) | (uint32_t)auto_block_ryu();   /* Auto Block: guard held (above) */
 
 loc_0001AE43: ;
     _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
@@ -473,7 +522,7 @@ loc_0001AEE8: ;
     if (CMP_EQ(_fa, _fb)) goto loc_0001AEF3; /* je: equal / zero */
 
 loc_0001AEF1: ;
-    SET_LO8(eax, LO8(ebx));
+    SET_LO8(eax, auto_block(LO8(ebx)));   /* Auto Block: a plain hit taken as a guard (above) */
 
 loc_0001AEF3: ;
     POP32(esp, edi);
@@ -519,7 +568,7 @@ loc_0001AF23: ;
     if (CMP_NE(_fa, _fb)) goto loc_0001AF3A; /* jne: not equal / not zero */
 
 loc_0001AF2D: ;
-    eax = MEM32(0x47A568);
+    eax = MEM32(0x47A568) | (uint32_t)auto_block_ryu();   /* Auto Block: guard held (above) */
     _fa = (uint32_t)(eax) & 0xFFFFFFFFu; _fb = (uint32_t)(0) & 0xFFFFFFFFu;
     _fas = (int32_t)(int32_t)(_fa); _fbs = (int32_t)(int32_t)(_fb); /* cmp eax, 0 (32-bit) */
     _cf = 0; /* nothing borrows from zero */
