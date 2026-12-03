@@ -198,7 +198,7 @@ of the pause menu. Changes apply at once and are saved.
   ignores it for a while (#116); **Bow Crosshair**, a dot where the arrow will land while aiming a bow in first
   person, the game's own glow from an arrow's head (#228)
 - **Cheats** (for the session only): infinite health, ninpo, essence, items, projectiles; golden scarabs; one
-  hit kill (any hit that hurts an enemy or a boss kills it).
+  hit kill (any hit that hurts an enemy or a boss kills it); auto block (every hit on Ryu is guarded).
   Its **Unlocks** page: all difficulties from the start, all costumes, and the main menu's Missions (with every
   mission), Arcade Ninja Gaiden and Movie Theater without earning them (saved); All Weapons (every melee and
   projectile weapon at its highest level), All Armlets (the armlets and bands) and All Scrolls (the Izuna Drop,

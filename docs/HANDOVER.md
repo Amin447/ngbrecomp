@@ -6,7 +6,7 @@ failed and why, and what is left. **Keep it up to date**: after each piece of wo
 "Status" and "Next steps" and the date below. Exact addresses and function details are in
 `docs/function_map.md`; the enemy table is `docs/enemy_types.csv`.
 
-Last updated: 2026-11-06 (enemy table 64 rows).
+Last updated: 2026-12-03 (Auto Block cheat).
 
 ---------------------------------------------------------------------------------------------------
 
@@ -128,7 +128,8 @@ types during boot.
 - `ryu_moves.py RYU_CHR RYU_MTN [--action N | --move N]`: Ryu's move records and animations.
 - `rec_analyze.py`, `action_summary.py`, `static_names.py` (docs/static_map.tsv: names, areas
   and tags for 3,339 of the 11,559 functions).
-- `patch_move_pick.py`, `patch_enemy_pick.py`, `patch_type_write.py`, `patch_variant.py`: redo
+- `patch_auto_block.py` (the Auto Block cheat in sub_00018A60), `patch_move_pick.py`, `patch_enemy_pick.py`,
+  `patch_type_write.py`, `patch_variant.py`: redo
   the hand edits in `src/recomp/gen/` after a regeneration.
 
 ---------------------------------------------------------------------------------------------------
@@ -530,3 +531,23 @@ moved into upstream's new pread loop). Upstream now hand-writes sub_001FE350/001
 src/recomp/gen had to be regenerated (tools/pipeline.sh, then all tools/patch_*.py). patch_type_write.py
 (saved incomplete) and patch_move_pick.py (rewrote my_mods.c every run) now only patch the generated code.
 Windows build: 0 errors. Not yet tested in game.
+
+## Auto Block cheat (2026-12-03, tested in game by the user: works; Ryu blocks every attack, his own attacks hit)
+RECOMP SETTINGS / pause menu > Cheats > **Auto Block** (cheat 10, setting 46; session only). Every hit on
+Ryu is guarded. How: when an attack reaches Ryu, sub_00018A60 (the hit on the player) calls sub_0001A560,
+which calls sub_0001ACD0 (hand-written in `src/intercept.c`) for Ryu's answer: 1 = take the hit, 5 = guard,
+0x0D = Intercept, 2 = dead, others = state-specific. Answer 5 makes sub_00018A60 pick the guard reaction
+(action 0x47, damage factor 0 unless the attack chips). The cheat makes guard read as held (0x47A568,
+the per-frame guard flag from sub_00015FB0) and turns answer 1 into 5. Ryu's state byte is
+`[0xDB9E9C]+6`; its jump table (0x1AF90) gives states 3 and 13 always 5 (already guarding), 15 an
+Intercept. Log with `NGB_CHEAT_LOG=1`: `[CHEAT] auto block: hit on Ryu, answer A -> B` (5 = guarded).
+To check in game: mid-attack hits (guard forced mid-swing), guard-breaking attacks, air hits, bosses.
+Update 2026-12-03 (user: it only blocked some attacks): the answer alone is not enough -- Ryu's reaction
+rules (sub_0003A5D0) give many attacks no guard reaction, and sub_00018A60 then turns the guard back into a
+hit (loc_00019D09: reaction action not in 0x45/0x47-0x49/0xB8/0xBF). Now any other reaction is replaced by
+the game's 0xFFFD guarded reaction (`tools/patch_auto_block.py`, generated code: **run it after every
+regeneration** with the other patch_*.py) and Ryu takes no damage (sub_001E1680 hook in src/cheats.c,
+sub_001E1970 call skipped). Log: `[CHEAT] auto block: reaction XX made a guard`.
+Fix 2026-12-03 (user: Ryu's attacks did nothing to enemies): sub_00018A60 and sub_0001ACD0 run for every
+character hit (0xDBA5F8 / 0xDB9E9C point at each object in turn), so enemies were guarding too. Every
+Auto Block check now also needs MEM32(0xDBA5F8) == 0x4B4E50 (Ryu).

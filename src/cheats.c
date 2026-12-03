@@ -94,9 +94,9 @@ static void poke_tick(void)
     }
 }
 
-#define N_CHEATS 10
+#define N_CHEATS 11
 /* infinite health, infinite ninpo, infinite essence, golden scarabs, infinite items, infinite projectiles,
- * all weapons, all armlets, all technique scrolls, one hit kill */
+ * all weapons, all armlets, all technique scrolls, one hit kill, auto block (src/intercept.c) */
 static int s_cheat[N_CHEATS];
 
 int ngb_cheat(int which) { return which >= 0 && which < N_CHEATS ? s_cheat[which] : 0; }
@@ -104,7 +104,7 @@ void ngb_cheat_set(int which, int on)
 {
     static const char *const name[N_CHEATS] = { "infinite health", "infinite ninpo", "infinite essence", "golden scarabs",
                                                 "infinite items", "infinite projectiles", "all weapons",
-                                                "all armlets", "all technique scrolls", "one hit kill" };
+                                                "all armlets", "all technique scrolls", "one hit kill", "auto block" };
     if (which < 0 || which >= N_CHEATS)
         return;
     s_cheat[which] = !!on;
@@ -404,6 +404,11 @@ void sub_001E1680(void)
     uint32_t target = MEM32(esp + 4);
     if (target != 0x4B4E50)
         ngb_last_hit_type = MEM16(target + 0x2774), ngb_last_hit_obj = target;
+    if (s_cheat[10] && target == 0x4B4E50) {      /* Auto Block (src/intercept.c): a guarded attack takes nothing */
+        SET_LO8(eax, 0);
+        esp += 4;                                 /* (the function's ret) */
+        return;
+    }
     if (!s_cheat[9] || target == 0x4B4E50 || !MEM8(target + 0x27F0)) {
         struct mymod_hit hit;                     /* my_mods.c: damage multipliers */
         mymod_hit_begin(&hit, target);

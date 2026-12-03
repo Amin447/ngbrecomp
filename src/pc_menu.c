@@ -66,7 +66,7 @@ enum { ROW_SCREEN, ROW_MOVIE, ROW_PC, ROW_DEFAULT, ROW_EXIT,
        ROW_GLOW, ROW_QUICKFREEZE, ROW_QUICKSCALE, ROW_INFITEMS, ROW_INFAMMO, ROW_POSAUDIO, ROW_HUD, ROW_AUDIOOUT,
        ROW_MISSIONS, ROW_ARCADE, ROW_MOVIES, ROW_UNLOCKS, ROW_LOADDETAIL, ROW_RTHREAD, ROW_INTERCEPT,
        ROW_ALLWEAP, ROW_ESSCHARGE, ROW_CUTSKIP, ROW_RESPONSIVE, ROW_ALLARM, ROW_ALLSCROLL, ROW_ONEHIT,
-       ROW_HUDSTYLE, ROW_HUDASPECT, ROW_TALISMAN, ROW_CROSSHAIR, ROW_INTERP,
+       ROW_HUDSTYLE, ROW_HUDASPECT, ROW_TALISMAN, ROW_CROSSHAIR, ROW_INTERP, ROW_AUTOBLOCK,
 };
 
 static int is_ours(int page) { return page >= PAGE_GFX && page < PAGE_GFX + N_OURS; }
@@ -84,7 +84,7 @@ static const uint8_t s_rows_disp[] = { ROW_ASPECT, ROW_WINDOW, ROW_DISPLAY, ROW_
 static const uint8_t s_rows_sound[] = { ROW_POSAUDIO, ROW_AUDIOOUT, ROW_BACK };
 static const uint8_t s_rows_game[] = { ROW_QUICKSCALE, ROW_QUICKFREEZE, ROW_INTERCEPT, ROW_ESSCHARGE, ROW_CUTSKIP, ROW_RESPONSIVE, ROW_TALISMAN, ROW_CROSSHAIR, ROW_BACK };
 static const uint8_t s_rows_cheat[] = { ROW_HEALTH, ROW_NINPO, ROW_ESSENCE, ROW_SCARABS, ROW_INFITEMS, ROW_INFAMMO,
-                                        ROW_ONEHIT, ROW_UNLOCKS, ROW_BACK };
+                                        ROW_ONEHIT, ROW_AUTOBLOCK, ROW_UNLOCKS, ROW_BACK };
 static const uint8_t s_rows_ctrl[] = { ROW_BACK };
 static const uint8_t s_rows_unl[] = { ROW_ALLDIFF, ROW_ALLCOST, ROW_MISSIONS, ROW_ARCADE, ROW_MOVIES, ROW_ALLWEAP,
                                       ROW_ALLARM, ROW_ALLSCROLL, ROW_BACK };
@@ -133,6 +133,8 @@ static const struct { const uint8_t *kinds; int n; } s_ours[N_OURS] = {
 #define D_INTERP   0x20209
 #define T_INTERP0  0x2020A            /* + 0..3: Off, Full Rate, Half Rate, 2x */
 #define T_GLOW0    0x2020E            /* + 0..3: Bloom's Original, Reduced, Corrected, Off */
+#define T_AUTOBLOCK 0x20212           /* Auto Block (a cheat, src/intercept.c) */
+#define D_AUTOBLOCK 0x20213
 #define T_AUDIOOUT 0x201CF            /* Audio Output: Auto, Stereo, 5.1 (src/audio) */
 #define D_AUDIOOUT 0x201D0
 #define T_AUTO     0x201D1
@@ -308,6 +310,8 @@ static const struct { uint32_t id; const char *text; } s_text[] = {
     { D_ALLSCROLL, "The Izuna Drop, Counter Attack and Guillotine Throw scrolls. Turned off, they are taken back." },
     { T_ONEHIT, "One Hit Kill" },
     { D_ONEHIT, "Any hit that hurts an enemy or a boss kills it. For this session only." },
+    { T_AUTOBLOCK, "Auto Block" },
+    { D_AUTOBLOCK, "Every hit on Ryu is guarded, as if guard were held. For this session only." },
     { D_RESPONSIVE, "Start at the title, in a cutscene's opening wait and after equipping in the pause menu works at once." },
     { T_INTERCEPT0 + 0, "Off" }, { T_INTERCEPT0 + 1, "Black" }, { T_INTERCEPT0 + 2, "Hurricane" },
     { T_ANISO0 + 0, "Off" }, { T_ANISO0 + 1, "2x" }, { T_ANISO0 + 2, "4x" },
@@ -440,7 +444,7 @@ static uint32_t make_labels(const uint8_t *kinds, int n)
                                    T_AUDIOOUT, T_MISSIONS, T_ARCADE, T_MOVIES, T_UNLOCKS, T_LOADDETAIL, T_RTHREAD,
                                    T_INTERCEPT, T_ALLWEAP, T_ESSCHARGE, T_CUTSKIP, T_RESPONSIVE, T_ALLARM,
                                    T_ALLSCROLL, T_ONEHIT, T_HUDSTYLE, T_HUDASPECT, T_TALISMAN,
-                                   T_CROSSHAIR, T_INTERP };
+                                   T_CROSSHAIR, T_INTERP, T_AUTOBLOCK };
     uint32_t va = xbox_HeapAlloc(4 * n, 4);
     for (int i = 0; i < n; i++)
         MEM32(va + 4 * i) = id[kinds[i]];
@@ -901,6 +905,7 @@ static uint32_t pc_value_id(int row, uint32_t movie_id)
     case ROW_ALLARM: return ngb_pc_setting(37) ? T_ON : T_OFF;
     case ROW_ALLSCROLL: return ngb_pc_setting(38) ? T_ON : T_OFF;
     case ROW_ONEHIT: return ngb_pc_setting(39) ? T_ON : T_OFF;
+    case ROW_AUTOBLOCK: return ngb_pc_setting(46) ? T_ON : T_OFF;
     case ROW_MISSIONS:
     case ROW_ARCADE:
     case ROW_MOVIES:  return ngb_pc_setting(26 + kind_unlock(row_kind(row))) ? T_YES : T_NO;
@@ -976,6 +981,7 @@ static int pc_value_change(int row, int delta)
     case ROW_ALLARM: ngb_pc_set_setting(37, !ngb_pc_setting(37)); break;
     case ROW_ALLSCROLL: ngb_pc_set_setting(38, !ngb_pc_setting(38)); break;
     case ROW_ONEHIT: ngb_pc_set_setting(39, !ngb_pc_setting(39)); break;
+    case ROW_AUTOBLOCK: ngb_pc_set_setting(46, !ngb_pc_setting(46)); break;
     case ROW_MISSIONS:
     case ROW_ARCADE:
     case ROW_MOVIES: {
@@ -2110,7 +2116,7 @@ void sub_00220870(void)
                                            D_RESPONSIVE & 0xFFFF, D_ALLARM & 0xFFFF, D_ALLSCROLL & 0xFFFF,
                                            D_ONEHIT & 0xFFFF, D_HUDSTYLE & 0xFFFF,
                                            D_HUDASPECT & 0xFFFF, D_TALISMAN & 0xFFFF, D_CROSSHAIR & 0xFFFF,
-                                           D_INTERP & 0xFFFF };
+                                           D_INTERP & 0xFFFF, D_AUTOBLOCK & 0xFFFF };
     RECOMP_ENTRY(0x00220870u);
     uint32_t out = ecx;
     uint32_t level = MEM16(0x8DE430), tab = MEM16(0x8DE4CC), row = MEM16(0x8DE468);

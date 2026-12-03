@@ -238,6 +238,15 @@ the like, 0x8DB848 the message, 0x8DB84C its 60 frames) returns busy while up an
 0xDA41E8, which keeps the menu from closing; with the option it returns 0. Equipping also leaves the list in a
 state (bit 1 of 0xDA41E8) that takes the next Start to leave the list; while the message is up the bit is cleared.
 
+Auto Block (a cheat, `src/intercept.c`): when an attack reaches Ryu, sub_00018A60 asks sub_0001ACD0 how he
+takes it (1 the hit, 5 a guard, 0x0D an Intercept, the rest his state's own); a guard gives him the guard
+reaction, action 0x47, which takes no health unless the attack chips through a guard. With the cheat on,
+guard reads as held at the hit (0x47A568, set each frame while guard is pressed) and a plain hit becomes a
+guard. The reaction sub_00018A60 then picks from Ryu's reaction rules (sub_0003A5D0) is a guard only for
+actions 0x45, 0x47-0x49, 0xB8 and 0xBF; any other (a knockdown, a grab, a guard breaker) is made the game's own
+guarded reaction (0xFFFD: action 0x47, no new move) -- generated code, `tools/patch_auto_block.py` -- and the
+damage functions (sub_001E1680, and sub_001E1970 for the hit's other route) take nothing from Ryu.
+
 Cheats, for getting past a hard spot (`src/cheats.c`, applied each frame; for the session
 only, never saved, so a new start has them off): Infinite Health (Ryu's health refilled each
 frame -- the game keeps it per segment at 0x58A534, maxima at 0x58A524, and 0x58A566 is their
