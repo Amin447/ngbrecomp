@@ -82,6 +82,7 @@ enum { S_RENDER, S_TEXTURE, S_SHADOW, S_DISPLAY, S_VSYNC, S_FPS, S_WINDOW, S_ASP
        S_ESSCHARGE, S_CUTSKIP, S_UNUSED35 /* (the GPU driver was) */, S_RESPONSIVE, S_ALLARM, S_ALLSCROLL,
        S_ONEHIT, S_UNLOCKS,                 /* not a setting: Cheats' row opening the Unlocks page */
        S_HUDSTYLE, S_HUDASPECT, S_TALISMAN, S_CROSSHAIR, S_INTERP, S_AUTOBLOCK,
+       S_DMGMULT, S_FASTUT,
        S_COUNT };
 
 static const char *const s_label[S_COUNT] = {
@@ -95,7 +96,7 @@ static const char *const s_label[S_COUNT] = {
     "Multithreaded Renderer", "Intercept", "All Weapons", "Essence-Only Charging", "Skip Any Cutscene", "",
     "Responsive Menus", "All Armlets", "All Scrolls",
     "One Hit Kill", "Unlocks", "HUD Style", "HUD Aspect", "Talisman of Rebirth",
-    "Bow Crosshair", "Frame Interpolation", "Auto Block",
+    "Bow Crosshair", "Frame Interpolation", "Auto Block", "Damage Multiplier", "Fast UT Charge",
 };
 static const char *const s_help[S_COUNT] = {
     "Draws the game at a multiple of the console's resolution.",
@@ -145,11 +146,13 @@ static const char *const s_help[S_COUNT] = {
     "On: a dot in the middle of the screen while aiming a bow in first person.",
     "Experimental. Pictures between the game's frames, on a 120 Hz or faster display.",
     "Every hit on Ryu is guarded, as if guard were held. For this session only.",
+    "The damage Ryu's attacks do to enemies, multiplied. For this session only.",
+    "Holding the charge for half a second charges the Ultimate Technique fully. For this session only.",
 };
 
 /* The categories: the strip's words, their rows. */
 #define CATS 6
-#define CAT_ROWS 9
+#define CAT_ROWS 10
 #define CAT_CTL 5                 /* Controls: the bindings' list (src/bindings.c), not settings */
 #define CAT_CHEAT 4
 #define CAT_UNL CATS              /* Unlocks: a page of Cheats' (its row S_UNLOCKS), not on the strip */
@@ -157,12 +160,13 @@ static const char *const s_help[S_COUNT] = {
 static const char *const s_cat_name[CATS] = { "Graphics", "Display", "Sound", "Gameplay", "Cheats", "Controls" };
 static const signed char s_cat_rows[CATS + 1][CAT_ROWS] = {
     { S_RENDER, S_TEXTURE, S_MSAA, S_SHADOW, S_GLOW, S_LOADDETAIL, S_RTHREAD, S_INTERP, -1 },   /* -1 ends a page shorter than CAT_ROWS */
-    { S_ASPECT, S_WINDOW, S_DISPLAY, S_VSYNC, S_FPS, S_HUD, S_HUDSTYLE, S_HUDASPECT, S_SKIP },   /* (a full page) */
+    { S_ASPECT, S_WINDOW, S_DISPLAY, S_VSYNC, S_FPS, S_HUD, S_HUDSTYLE, S_HUDASPECT, S_SKIP, -1 },
     { S_POSAUDIO, S_AUDIOOUT, -1 },
     { S_QUICKSCALE, S_QUICKFREEZE, S_INTERCEPT, S_ESSCHARGE, S_CUTSKIP, S_RESPONSIVE, S_TALISMAN, S_CROSSHAIR, -1 },
-    { S_HEALTH, S_NINPO, S_ESSENCE, S_SCARABS, S_INFITEMS, S_INFAMMO, S_ONEHIT, S_AUTOBLOCK, S_UNLOCKS },   /* (a full page) */
+    { S_HEALTH, S_NINPO, S_ESSENCE, S_SCARABS, S_INFITEMS, S_INFAMMO, S_ONEHIT, S_AUTOBLOCK, S_FASTUT,
+      S_UNLOCKS },   /* (a full page) */
     { -1 },
-    { S_ALLDIFF, S_ALLCOST, S_MISSIONS, S_ARCADE, S_MOVIES, S_ALLWEAP, S_ALLARM, S_ALLSCROLL, -1 },
+    { S_ALLDIFF, S_ALLCOST, S_MISSIONS, S_ARCADE, S_MOVIES, S_ALLWEAP, S_ALLARM, S_ALLSCROLL, S_DMGMULT, -1 },
 };
 
 #include "bindings.h"
@@ -216,6 +220,9 @@ static int cat_count(int c)
     return n;
 }
 
+int ngb_damage_mult_of(int i);    /* src/cheats.c: the Damage Multiplier's choices */
+int ngb_damage_mult_count(void);
+
 static void value_text(int row, char *out, size_t n)
 {
     int v = ngb_pc_setting(row);
@@ -241,6 +248,7 @@ static void value_text(int row, char *out, size_t n)
     case S_GLOW: snprintf(out, n, "%s", v == 3 ? "Off" : v ? "Corrected" : "Original"); break;
     case S_INTERP: snprintf(out, n, "%s", v == 3 ? "2x" : v == 2 ? "Half Rate" : v ? "Full Rate" : "Off"); break;
     case S_HUDASPECT: snprintf(out, n, "%s", v ? "Corrected" : "Stretched"); break;
+    case S_DMGMULT: if (v) snprintf(out, n, "x%d", ngb_damage_mult_of(v)); else snprintf(out, n, "Off"); break;
     case S_UNLOCKS: snprintf(out, n, "%s", ""); break;
     case S_SKIP:
     case S_ALLDIFF:
@@ -306,6 +314,9 @@ static void change(int row, int step)
         break;
     case S_INTERP:
         ngb_pc_set_setting(row, (v + (step > 0 ? 1 : 3)) % 4);
+        break;
+    case S_DMGMULT:
+        ngb_pc_set_setting(row, (v + (step > 0 ? 1 : ngb_damage_mult_count() - 1)) % ngb_damage_mult_count());
         break;
     case S_ASPECT:
         ngb_pc_set_setting(row, (v + (step > 0 ? 1 : ASPECT_COUNT - 1)) % ASPECT_COUNT);
@@ -827,7 +838,7 @@ static void page_text(uint32_t *px, uint8_t *m, const char *s, float x, float ba
 #define SET_ROW_H 24                    /* the settings' rows: eight in the room of seven */
 #define SET_HELP_Y (ROW_Y0 + 217)       /* their help, clear of the prompts below (a full page's 4 lower) */
 /* a full page (nine rows, Display's) a little closer: its last row clear of the help */
-static int set_row_h(int n) { return n > 8 ? SET_ROW_H - 1 : SET_ROW_H; }
+static int set_row_h(int n) { return n > 9 ? SET_ROW_H - 3 : n > 8 ? SET_ROW_H - 1 : SET_ROW_H; }   /* (ten: above the help) */
 #define STRIP_Y 6                 /* the categories' strip */
 #define STRIP_H 26
 #define STRIP_X0 14               /* where its first word starts, and the gap */

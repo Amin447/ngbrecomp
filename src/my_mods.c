@@ -289,9 +289,11 @@ void mymod_hit_begin(struct mymod_hit *h, uint32_t target)
         h->seg[i] = MEM16(h->block + 0x194 + 2 * i);
 }
 
+float ngb_damage_mult(void);   /* src/cheats.c: the Damage Multiplier cheat (1 when off) */
+
 void mymod_hit_end(struct mymod_hit *h)
 {
-    float scale = h->ryu ? s_taken : s_dealt;
+    float scale = h->ryu ? s_taken : s_dealt * ngb_damage_mult();
     if (scale == 1.0f || health_block(h->target) != h->block)
         return;
     uint32_t b = h->block;

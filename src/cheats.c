@@ -94,9 +94,10 @@ static void poke_tick(void)
     }
 }
 
-#define N_CHEATS 11
+#define N_CHEATS 12
 /* infinite health, infinite ninpo, infinite essence, golden scarabs, infinite items, infinite projectiles,
- * all weapons, all armlets, all technique scrolls, one hit kill, auto block (src/intercept.c) */
+ * all weapons, all armlets, all technique scrolls, one hit kill, auto block (src/intercept.c), fast UT charge
+ * (src/ut_charge.c) */
 static int s_cheat[N_CHEATS];
 
 int ngb_cheat(int which) { return which >= 0 && which < N_CHEATS ? s_cheat[which] : 0; }
@@ -104,11 +105,28 @@ void ngb_cheat_set(int which, int on)
 {
     static const char *const name[N_CHEATS] = { "infinite health", "infinite ninpo", "infinite essence", "golden scarabs",
                                                 "infinite items", "infinite projectiles", "all weapons",
-                                                "all armlets", "all technique scrolls", "one hit kill", "auto block" };
+                                                "all armlets", "all technique scrolls", "one hit kill", "auto block",
+                                                "fast ut charge" };
     if (which < 0 || which >= N_CHEATS)
         return;
     s_cheat[which] = !!on;
     fprintf(stderr, "[CHEAT] %s %s\n", name[which], on ? "on" : "off");
+}
+
+/* Damage Multiplier: the damage Ryu's attacks do to enemies, times one of these (the choice an index, for
+ * this session only). Applied with mods.txt's damage_dealt in src/my_mods.c (mymod_hit_end). */
+static const int k_damage_mult[] = { 1, 2, 3, 4, 5, 10, 20, 50, 100 };
+#define N_DAMAGE_MULT (int)(sizeof k_damage_mult / sizeof k_damage_mult[0])
+static int s_damage_mult;
+
+int ngb_damage_mult_count(void) { return N_DAMAGE_MULT; }
+int ngb_damage_mult_of(int i) { return k_damage_mult[i >= 0 && i < N_DAMAGE_MULT ? i : 0]; }
+int ngb_damage_mult_index(void) { return s_damage_mult; }
+float ngb_damage_mult(void) { return (float)k_damage_mult[s_damage_mult]; }
+void ngb_damage_mult_set(int i)
+{
+    s_damage_mult = i >= 0 && i < N_DAMAGE_MULT ? i : 0;
+    fprintf(stderr, "[CHEAT] damage multiplier x%d\n", k_damage_mult[s_damage_mult]);
 }
 
 /* A cheat changed the game's state: its checksums taken anew, not compared (see above). */

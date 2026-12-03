@@ -551,3 +551,12 @@ sub_001E1970 call skipped). Log: `[CHEAT] auto block: reaction XX made a guard`.
 Fix 2026-12-03 (user: Ryu's attacks did nothing to enemies): sub_00018A60 and sub_0001ACD0 run for every
 character hit (0xDBA5F8 / 0xDB9E9C point at each object in turn), so enemies were guarding too. Every
 Auto Block check now also needs MEM32(0xDBA5F8) == 0x4B4E50 (Ryu).
+
+## Damage Multiplier and Fast UT Charge cheats (2026-12-03; Damage Multiplier tested: works)
+- **Damage Multiplier** (setting 47, the index of Off/x2/x3/x4/x5/x10/x20/x50/x100; RECOMP SETTINGS >
+  Cheats > Unlocks, and the pause menu's Unlocks page -- the Cheats pages were full). Multiplies
+  mods.txt's damage_dealt in mymod_hit_end (src/my_mods.c): hits on anything but Ryu.
+- **Fast UT Charge** (cheat 11, setting 48; the Cheats page -- its rows made closer in both menus for an 11th/10th row). In
+  src/ut_charge.c: while Ryu's action (0x4968B4 + player*0xDD0) is 0xB9, the count 0x5895E4 is set to the
+  first mark 0x5895E6 at 250 ms and the second 0x5895E8 at 500 ms (SDL_GetTicks64); sub_00023520 sees the
+  count on a mark and raises the level itself (effects, weapon limit via sub_00155430).

@@ -247,6 +247,11 @@ actions 0x45, 0x47-0x49, 0xB8 and 0xBF; any other (a knockdown, a grab, a guard 
 guarded reaction (0xFFFD: action 0x47, no new move) -- generated code, `tools/patch_auto_block.py` -- and the
 damage functions (sub_001E1680, and sub_001E1970 for the hit's other route) take nothing from Ryu.
 
+Damage Multiplier (a cheat, the Unlocks page): the damage a hit does to anything but Ryu, times x2 to x100,
+on top of mods.txt's damage_dealt (`src/my_mods.c`, mymod_hit_end around sub_001E1680). Fast UT Charge (a
+cheat, `src/ut_charge.c`): while Ryu charges (action 0xB9) the count 0x5895E4 is put on
+the first mark (0x5895E6) at 250 ms and the second (0x5895E8) at 500 ms; sub_00023520 raises the level.
+
 Cheats, for getting past a hard spot (`src/cheats.c`, applied each frame; for the session
 only, never saved, so a new start has them off): Infinite Health (Ryu's health refilled each
 frame -- the game keeps it per segment at 0x58A534, maxima at 0x58A524, and 0x58A566 is their
