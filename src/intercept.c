@@ -83,6 +83,7 @@ void ngb_intercept_frame(void)
  * this (sub_0001A3F0). */
 /* sub_00018A60 and this function run for every character hit, not Ryu only: the game points 0xDBA5F8 (the
  * object) and 0xDB9E9C (its control block) at each in turn. The cheat is for Ryu's (object 0x4B4E50). */
+void mymod_hitlog(const char *fmt, ...);   /* src/my_mods.c: recordings/hits.txt */
 static int auto_block_ryu(void)
 {
     return ngb_cheat(10) && MEM32(0xDBA5F8) == 0x4B4E50;
@@ -93,6 +94,7 @@ static uint8_t auto_block(uint8_t answer)
     if (!auto_block_ryu())
         return answer;
     uint8_t to = answer == 1 ? 5 : answer;
+    mymod_hitlog("HIT FUNCTION: answer %u -> %u (1 = hit, 5 = guard)", (unsigned)answer, (unsigned)to);
     if (getenv("NGB_CHEAT_LOG"))   /* NGB_CHEAT_LOG=1: every hit on Ryu and his answer */
         fprintf(stderr, "[CHEAT] auto block: hit on Ryu, answer %u -> %u\n", (unsigned)answer, (unsigned)to);
     return to;
@@ -106,14 +108,57 @@ static uint8_t auto_block(uint8_t answer)
  * sub_00018A60. 1 when the reaction is to be replaced. */
 int ngb_auto_block_on(void) { return auto_block_ryu(); }
 
+/* Auto Block, grabs: a grab that catches Ryu in the middle of his own attack does not go through the hit function
+ * (above). The grabber links itself to him -- its player block (0x4968B0 + 0xDD0 n) +0x6B0 and +0x6B1 set, +0x6B8
+ * the held object's index (Ryu = 0) -- and sub_000299D0 then forces the held one into the grab's move (+0x6B6,
+ * through sub_0002B6E0: action 0x72), and the throw's damage skips sub_001E1680. Found 2026-12-04 with Murai's grab
+ * (move 0x1A5). tools/patch_auto_block.py calls this there: with the cheat on and Ryu held, the link is undone on
+ * both sides (as sub_00030DE0 lets go), so the grab misses and Ryu goes on with what he was doing. 1 = let go.
+ * Murai: grab = his move 0x1A5, clash = 0x1EA (logs 2026-12-04, recordings/hits_murai_*.txt). */
+int ngb_auto_block_grab(uint32_t victim, uint32_t holder)
+{
+    if (!ngb_cheat(10) || (victim & 0xFFFF) != 0)
+        return 0;
+    /* The same link is used for a weapon clash (Murai's moves 0x1EA, 0x1EC, 0x1EE: no damage, it ends in hits the hit
+     * function guards). Undoing that one leaves the other side stuck in its clash, so it is left alone. */
+    uint32_t n = (holder - 0x4968B0u) / 0xDD0u;   /* the control block's number; its object is the one whose
+                                                   * +0x27F0 names it (not the same numbering) */
+    uint16_t his = 0xFFFF;
+    for (uint32_t i = 1; i < 0x40; i++) {
+        uint32_t o = 0x4B4E50 + 0x2800u * i;
+        if (MEM8(o + 0x27F0) == n && MEM16(o + 0x2774)) {
+            his = MEM16(o + 0x2788);
+            break;
+        }
+    }
+    uint16_t for_ryu = MEM16(holder + 0x6B6);   /* Ryu's side of it: 0x388 meet, 0x389 push, 0x38A end; grab 0x4D9 */
+    if ((his >= 0x1EA && his <= 0x1EF) || (for_ryu >= 0x388 && for_ryu <= 0x38A)) {
+        /* the whole clash: 0x1EA meet, 0x1EC push, 0x1EE end (its sparks go). Ryu's move is checked too: the
+         * grabber's own move is not always found (logged 0000 for some, 2026-12-04) */
+        mymod_hitlog("CLASH with Ryu left alone (holder %u, its move %04X, its move for him %04X)", n, his,
+                     MEM16(holder + 0x6B6));
+        return 0;
+    }
+    mymod_hitlog("GRAB on Ryu let go (holder %u, its move %04X, its move for him %04X)", n, his, MEM16(holder + 0x6B6));
+    MEM8(holder + 0x6B0) = 0;
+    MEM8(holder + 0x6B1) = 0;
+    MEM16(holder + 0x6B8) = 0x40;
+    MEM8(0x4968B0 + 0x6B0) = 0;
+    MEM8(0x4968B0 + 0x6B1) = 0;
+    MEM16(0x4968B0 + 0x6B8) = 0x40;
+    return 1;
+}
+
 int ngb_auto_block_guard(uint8_t action)
 {
     if (!auto_block_ryu())
         return 0;
     switch (action) {
     case 0x45: case 0x47: case 0x48: case 0x49: case 0xB8: case 0xBF:
+        mymod_hitlog("HIT FUNCTION: reaction %02X is a guard, kept", (unsigned)action);
         return 0;
     }
+    mymod_hitlog("HIT FUNCTION: reaction %02X made a guard", (unsigned)action);
     if (getenv("NGB_CHEAT_LOG"))
         fprintf(stderr, "[CHEAT] auto block: reaction %02X made a guard\n", (unsigned)action);
     return 1;

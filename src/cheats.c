@@ -423,6 +423,7 @@ void sub_001E1680(void)
     if (target != 0x4B4E50)
         ngb_last_hit_type = MEM16(target + 0x2774), ngb_last_hit_obj = target;
     if (s_cheat[10] && target == 0x4B4E50) {      /* Auto Block (src/intercept.c): a guarded attack takes nothing */
+        { extern void mymod_hitlog(const char *, ...); mymod_hitlog("DAMAGE call on Ryu blocked"); }
         SET_LO8(eax, 0);
         esp += 4;                                 /* (the function's ret) */
         return;

@@ -41,3 +41,16 @@ Also swap the type in ops **0xa5**(group id, TYPE) and **0x5c**(0, TYPE): they w
 ## Locked doors after a swap: solved (2026-11-08, tested: door opens)
 Spawns `0x5b(1, TYPE, area)` and their `0x0f(1, TYPE)` checks are **door-entrance spawns** (enemy bursts in through a door). A non-ninja enemy (cat) cannot do that entrance, the event never ends and the door stays locked. Keep those as the original type. `ngb_sty_swap.py` now skips them by default (`--doors` to force), swaps ops 0x5b,0x0f,0xa5,0x5c by default, and no longer changes the spawn kind.
 Working chapter 1: `python -I ngb_sty_swap.py <Cache>/yasik_cmn.afs 0x800 0xe 0x55` (cats in Genin spots, Genin still burst through doors).
+
+## More memory for enemies (char_memory)
+An area's enemies and the area's own map files all share one memory pool (the general pool, 23 MB).
+If big enemies, or many kinds of enemy, fill it up, the game hangs at "Now Loading" when you enter an area.
+Add this line to mods.txt:
+
+    char_memory=0xF00000
+
+This makes that pool 15 MB bigger (23 MB -> 38 MB). 0xF00000 is the most that fits in the GPU memory;
+bigger values are cut down to it. Restart the game after editing.
+
+To see how full the pools are, look at recordings/memory.txt. It gets a new entry each time the files in
+memory change. Pool 27 is the general pool; "largest gap" is the biggest file that still fits.

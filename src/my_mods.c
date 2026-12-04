@@ -28,6 +28,10 @@
  *                      its stage script load list (tools/patch_load_chars.py); load_chars_area=yasik on the
  *                      next line limits THAT load_chars line to areas whose file starts with that text
  *                      (up to 8 load_chars lines, each with its own area)
+ *   char_memory=0xF00000   the general memory pool (an area's enemies and map files) this many bytes
+ *                      bigger (up to 15 MB), from the GPU memory's free part
+ *   load_chars_zone=27,28,29  on the next line too: THAT load_chars line only for these zones of the stage
+ *                      script's per-zone load list (sub_002EE0D0's argument; up to 8 zones)
  *   load_files=0xABC,... every area's file list (0xDB5804) also gets these global file numbers
  *   drop_files=0x8A,0x8B also remove these files from that list (frees memory; only when nothing
  *                      of that kind spawns any more, e.g. all Genin swapped)
@@ -64,10 +68,12 @@ static uint16_t s_load_enemy[32];
 static int s_nload;
 static int s_load_when = -1;
 static uint32_t s_char_pool_extra;   /* char_pool_extra */
+static uint32_t s_char_memory;       /* char_memory */
 /* load_chars: up to 8 lines (groups) of up to 64 entries in all; each group has its own area (load_chars_area
  * below that line), so several areas can get their own extra characters */
 static uint16_t s_lchars[64]; static uint8_t s_lpool[64], s_lgrp[64]; static int s_nlchars;
 static char s_lgarea[8][16]; static int s_nlgrp;
+static uint16_t s_lgzone[8][8]; static int s_nlgzone[8];   /* load_chars_zone: per group, none = every zone */
 static uint16_t s_lsel_key[64]; static uint8_t s_lsel_pool[64];   /* entries for the current area */
 static uint16_t s_drop[16];
 static int s_ndrop;   /* drop_files: file numbers removed after load_files is added */   /* load_files_when: only lists holding this file number */
@@ -89,6 +95,7 @@ static void set_option(const char *key, const char *val)
         }
     }
     else if (!strcmp(key, "mission_file")) mf_add(val);
+    else if (!strcmp(key, "char_memory")) s_char_memory = (uint32_t)strtoul(val, NULL, 0) & ~0xFFFFu;
     else if (!strcmp(key, "char_pool_extra")) s_char_pool_extra = (uint32_t)strtoul(val, NULL, 0) & ~0xFFFu;
     else if (!strcmp(key, "load_chars")) {
         const char *p = val;
@@ -99,6 +106,15 @@ static void set_option(const char *key, const char *val)
             if (*e == ':') { pool = v; p = e + 1; v = strtol(p, &e, 0); if (e == p) break; }   /* pool:key */
             s_lpool[s_nlchars] = (uint8_t)pool; s_lgrp[s_nlchars] = (uint8_t)g;
             s_lchars[s_nlchars++] = (uint16_t)v;
+            p = e; while (*p == ',' || *p == ' ') p++;
+        }
+    }
+    else if (!strcmp(key, "load_chars_zone") && s_nlgrp > 0) {   /* applies to the load_chars line above it */
+        const char *p = val; int g = s_nlgrp - 1;
+        while (*p && s_nlgzone[g] < 8) {
+            char *e; long v = strtol(p, &e, 0);
+            if (e == p) break;
+            s_lgzone[g][s_nlgzone[g]++] = (uint16_t)v;
             p = e; while (*p == ',' || *p == ' ') p++;
         }
     }
@@ -158,6 +174,30 @@ static void set_option(const char *key, const char *val)
 }
 
 static void load_options(void);
+/* char_memory: more memory for enemies and areas. All the game's memory pools are one block of the GPU's
+ * contiguous memory, allocated once by sub_0030E530 with the size at 0xD21758 (from 0x44BA0C); sub_00167650 lays
+ * the pools out in it (pool table at 0xDB98A4, 0x10 an entry, each pool ending where the next starts). An area's
+ * enemies (model, motion, AI) and the area's own map files all go into the general pool, entry 27 (0xDB9A54,
+ * 0x173E000 bytes; recordings/memory.txt): an area whose files no longer fit there hangs at Now Loading.
+ * char_memory=N makes the block N bigger (mymod_char_block_extra, before the allocation) and the general pool
+ * N bigger (mymod_general_extra, added to its size in sub_00167650, sub_0016A980 and sub_001677B0: its end and
+ * the movie/menu buffers laid out at its end follow). tools/patch_char_pool.py. */
+#define CHAR_MEMORY_MAX 0xF00000u   /* (16 MB+ ran the GPU memory out) */
+static uint32_t s_block_extra;   /* what the block got, 0 until sub_0030E530 asked */
+uint32_t mymod_char_block_extra(void)
+{
+    static int asked;
+    if (asked++)
+        return 0;
+    load_options();
+    s_block_extra = (s_char_memory > CHAR_MEMORY_MAX ? CHAR_MEMORY_MAX : s_char_memory) & ~0xFFFFu;
+    if (s_block_extra)
+        fprintf(stderr, "[MOD] char_memory: the pools' block and the general pool 0x%X bytes bigger\n", s_block_extra);
+    return s_block_extra;
+}
+uint32_t mymod_general_extra(void) { return s_block_extra; }
+void mymod_pool_relocate(void) { }   /* (an earlier layout; kept for the generated call) */
+
 /* sub_00167650 (memory pool setup): extra bytes for character pool 0, taken from the general pool */
 uint32_t mymod_char_pool_extra(void)
 {
@@ -540,10 +580,88 @@ static void variant_frame(void)
 extern ptrdiff_t g_xbox_mem_offset;
 static void needed_dump(const char *why);
 void mymod_load_enemies(void);
+/* Auto Block hit log (2026-12-04, to find attacks that still hit Ryu): while the cheat is on, everything about
+ * hits on Ryu goes to recordings/hits.txt -- the hit function's answer and reaction (src/intercept.c), the
+ * damage calls (src/cheats.c), and each frame Ryu's action (0x4968B4) and health (0x58A3A0 + 0x1C6) when they
+ * change, with the move number (+0x2788) of every Murai-type (0x15) object, 0x2800 apart from 0x4B4E50. */
+#include <stdarg.h>
+int ngb_cheat(int which);
+void mymod_hitlog(const char *fmt, ...)
+{
+    static FILE *f;
+    if (!f) {
+#ifdef _WIN32
+        _mkdir("recordings");
+#else
+        mkdir("recordings", 0755);
+#endif
+        f = fopen("recordings/hits.txt", "w");
+        if (!f)
+            return;
+    }
+    va_list ap;
+    va_start(ap, fmt);
+    fprintf(f, "frame %6u  ", mymod_frames);
+    vfprintf(f, fmt, ap);
+    fputc(10, f);
+    va_end(ap);
+    fflush(f);
+}
+/* (2026-12-04: a grab trace -- every function entry through g_recomp_entry_hook -- found Murai's grab:
+ * sub_000299D0 -> sub_0002B6E0 forces Ryu's move. Removed again: it slowed the game.) */
+
+/* Auto Block: Ryu loses no health. Hits are stopped in sub_001E1680 (src/cheats.c) and grabs in
+ * ngb_auto_block_grab (src/intercept.c); anything else that still takes health (the player's health block
+ * 0x58A3A0: +0x194 eight segments, +0x1C6 their sum) is put back here each frame -- only a drop of up to
+ * 500 with the same segments in use (a level start or a loaded save sets the health too). */
+static void health_keep(void)
+{
+    static uint16_t seg[8], sum = 0xFFFF;
+    uint16_t now = MEM16(0x58A3A0 + 0x1C6);
+    int same_bar = 1;   /* a load or a new level sets other segments: that is not a hit */
+    for (int i = 0; i < 8; i++)
+        same_bar &= (seg[i] == 0xFFFF) == (MEM16(0x58A3A0 + 0x194 + 2 * i) == 0xFFFF);
+    if (sum != 0xFFFF && now < sum && now && sum - now <= 500 && same_bar) {
+        mymod_hitlog("HEALTH put back %u -> %u", now, sum);
+        for (int i = 0; i < 8; i++)
+            MEM16(0x58A3A0 + 0x194 + 2 * i) = seg[i];
+        MEM16(0x58A3A0 + 0x1C6) = sum;
+        return;
+    }
+    for (int i = 0; i < 8; i++)
+        seg[i] = MEM16(0x58A3A0 + 0x194 + 2 * i);
+    sum = now;
+}
+
+static void hit_watch(void)
+{
+    if (!ngb_cheat(10))
+        return;
+    health_keep();
+    static uint8_t act = 0xFF;
+    static uint16_t hp = 0xFFFF;
+    if (!ngb_cheat(10))
+        return;
+    uint8_t a = MEM8(0x4968B4);
+    uint16_t h = MEM16(0x58A3A0 + 0x1C6);
+    if (a == act && h == hp)
+        return;
+    char mv[160] = "";
+    int n = 0;
+    for (int i = 0; i < 0x40 && n < (int)sizeof mv - 24; i++) {
+        uint32_t o = 0x4B4E50 + 0x2800u * i;
+        if (MEM16(o + 0x2774) == 0x15)
+            n += snprintf(mv + n, sizeof mv - n, " murai%d move %04X", i, MEM16(o + 0x2788));
+    }
+    mymod_hitlog("ryu action %02X -> %02X  health %u -> %u |%s", act, a, hp, h, mv);
+    act = a, hp = h;
+}
+
 void mymod_frame(void)
 {
     load_options();       /* installs the mission_file hook before any mission is loaded */
     mymod_frames++;
+    hit_watch();
     needed_dump("frame");
     load_options();
     variant_frame();
@@ -668,6 +786,48 @@ static void ai_snap_dump(void)
     if (f) fflush(f);
 }
 
+/* recordings/memory.txt (NGB_SPAWN_LOG): on every change of the loaded-file table (0xDB33E0, 255 slots of 0x20:
+ * +0 start, +4 end, +0x14 u16 file number), each memory pool of the pool table (0xDB98A4, 0x10 an entry, a pool
+ * ending where the next starts): bytes used, the largest free gap, and the slots in use -- what runs out first. */
+static void memory_dump(void)
+{
+    static FILE *f; static uint32_t last;
+    uint32_t h = 0, used_slots = 0;
+    for (uint32_t s = 0; s < 255; s++) {
+        uint32_t a = 0xDB33E0 + s * 0x20;
+        h = h * 33 + MEM32(a) + MEM32(a + 4) * 7;
+        if (MEM32(a)) used_slots++;
+    }
+    if (h == last) return;
+    last = h;
+    if (!f) f = fopen("recordings/memory.txt", "w");
+    if (!f) return;
+    fprintf(f, "frame %u %s: %u of 255 file slots used\n", mymod_frames, tn_area_file(), used_slots);
+    for (int p = 0; p < 34; p++) {
+        uint32_t ps = MEM32(0xDB98A4 + 0x10 * p), pe = MEM32(0xDB98B4 + 0x10 * p);
+        if (!ps || pe <= ps || pe - ps > 0x4000000) continue;
+        uint32_t st[255], en[255], k = 0, used = 0;
+        for (uint32_t s = 0; s < 255; s++) {
+            uint32_t a = 0xDB33E0 + s * 0x20, b = MEM32(a), e = MEM32(a + 4);
+            if (b >= ps && b < pe && e > b) { st[k] = b; en[k] = e > pe ? pe : e; used += en[k] - b; k++; }
+        }
+        for (uint32_t i = 1; i < k; i++)          /* by start */
+            for (uint32_t j = i; j > 0 && st[j - 1] > st[j]; j--) {
+                uint32_t t = st[j]; st[j] = st[j - 1]; st[j - 1] = t;
+                t = en[j]; en[j] = en[j - 1]; en[j - 1] = t;
+            }
+        uint32_t gap = 0, at = ps;
+        for (uint32_t i = 0; i < k; i++) {
+            if (st[i] > at && st[i] - at > gap) gap = st[i] - at;
+            if (en[i] > at) at = en[i];
+        }
+        if (pe > at && pe - at > gap) gap = pe - at;
+        fprintf(f, "   pool %2d %08X-%08X %7.2f MB: %3u files %7.2f MB used, largest gap %7.2f MB\n", p, ps, pe,
+                (pe - ps) / 1048576.0, k, used / 1048576.0, gap / 1048576.0);
+    }
+    fflush(f);
+}
+
 static void needed_dump(const char *why)
 {
     static FILE *f; static uint32_t last;
@@ -698,6 +858,7 @@ static void needed_dump(const char *why)
             }
         }
     }
+    memory_dump();
     unsigned n = MEM8(0xDB5A02);
     uint32_t h = n * 7 + MEM8(0xDA4FC2);
     for (unsigned i = 0; i < MEM8(0xDA4FC2); i++) h = h * 31 + MEM16(0xDA4DC4 + i * 2);
@@ -814,7 +975,7 @@ void mymod_load_trace(uint32_t fn, uint32_t sp, uint32_t r_eax, uint32_t r_ecx, 
 
 /* load_chars (tools/patch_load_chars.py): extra characters for sub_002EE0D0's area load list */
 const char *tn_area_file(void);
-uint32_t mymod_load_chars_n(void)
+uint32_t mymod_load_chars_n(uint32_t zone)   /* zone: the load list's (sub_002EE0D0's argument) */
 {
     load_options();
     const char *af = tn_area_file();
@@ -822,6 +983,9 @@ uint32_t mymod_load_chars_n(void)
     for (int i = 0; i < s_nlchars; i++) {
         const char *ar = s_lgarea[s_lgrp[i]];
         if (ar[0] && strncmp(af, ar, strlen(ar))) continue;
+        int g = s_lgrp[i], zok = !s_nlgzone[g];
+        for (int z = 0; z < s_nlgzone[g]; z++) zok |= s_lgzone[g][z] == (uint16_t)zone;
+        if (!zok) continue;
         s_lsel_key[n] = s_lchars[i]; s_lsel_pool[n++] = s_lpool[i];
     }
     return n;
