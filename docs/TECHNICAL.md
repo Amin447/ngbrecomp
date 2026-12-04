@@ -321,6 +321,12 @@ from Ryu's reaction rules (sub_0003A5D0) is a guard only for actions 0x45, 0x47-
 (a knockdown, a grab, a guard breaker) is made the game's own guarded reaction (0xFFFD: action 0x47, no new
 move) -- generated code, `tools/patch_auto_block.py`, run by `tools/pipeline.sh` -- and the damage functions
 (sub_001E1680, and sub_001E1970 for the hit's other route) take nothing from Ryu.
+A grab that catches Ryu in the middle of his own attack skips the hit function: the grabber links itself to
+him (its player block +0x6B0/+0x6B1 set, +0x6B8 = the held object's index, Ryu = 0) and sub_000299D0 forces his
+move from the grabber's +0x6B6. With the cheat on, `ngb_auto_block_grab` (patched in at loc_00029AE5) undoes that
+link instead, so the grab misses. Weapon clashes use the same link and are left alone (Murai's moves 0x1EA-0x1EF,
+Ryu's 0x388-0x38A), or the other side stays stuck in its clash. As a last check, a health drop of up to 500
+while the cheat is on is put back (`src/cheats.c`; a level start or a loaded save is left alone).
 
 Damage Multiplier (a cheat, the Unlocks page): the health a hit takes from anything but Ryu (sub_001E1680,
 the segments at the health block's +0x194), taken x2 to x100. Fast UT Charge (a cheat, `src/ut_charge.c`):

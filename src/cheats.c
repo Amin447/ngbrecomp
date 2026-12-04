@@ -1538,6 +1538,32 @@ static int health_fill(void)
     return filled;
 }
 
+/* Auto Block: Ryu loses no health. Hits are stopped in sub_001E1680 (above) and grabs in ngb_auto_block_grab
+ * (src/intercept.c); anything else that still takes health (the player's health block 0x58A3A0: +0x194 eight
+ * segments, +0x1C6 their sum) is put back each frame -- only a drop of up to 500 with the same segments in use
+ * (a level start or a loaded save sets the health too). */
+static void auto_block_health(void)
+{
+    static uint16_t seg[8], sum = 0xFFFF;
+    uint16_t now = MEM16(0x58A3A0 + 0x1C6);
+    if (!s_cheat[10]) {
+        sum = 0xFFFF;
+        return;
+    }
+    int same_bar = 1;
+    for (int i = 0; i < 8; i++)
+        same_bar &= (seg[i] == 0xFFFF) == (MEM16(0x58A3A0 + 0x194 + 2 * i) == 0xFFFF);
+    if (sum != 0xFFFF && now < sum && now && sum - now <= 500 && same_bar) {
+        for (int i = 0; i < 8; i++)
+            MEM16(0x58A3A0 + 0x194 + 2 * i) = seg[i];
+        MEM16(0x58A3A0 + 0x1C6) = sum;
+        return;
+    }
+    for (int i = 0; i < 8; i++)
+        seg[i] = MEM16(0x58A3A0 + 0x194 + 2 * i);
+    sum = now;
+}
+
 static void cheat_tick(void)
 {
     static int env_read;
@@ -1547,6 +1573,7 @@ static void cheat_tick(void)
             s_cheat[i] = e[i] == '1' || (i == 6 && e[i] == '2') ? e[i] - '0' : 0;   /* (All Weapons: 2 Max Level) */
         env_read = 1;
     }
+    auto_block_health();
     if (health_fill()) {                               /* Infinite Health */
         static int told;
         if (!told++ && getenv("NGB_CHEAT_LOG"))

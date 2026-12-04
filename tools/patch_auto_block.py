@@ -5,7 +5,10 @@
 its body), the reaction the game picks for Ryu goes through ngb_auto_block_guard(); when that says so, the
 reaction is the game's own "guarded" one (0xFFFD: action 0x47, no new move), so an attack his reaction rules
 give no guard for -- a knockdown, a grab, a guard breaker -- is guarded too and not turned back into a hit
-(loc_00019D09). The other damage route, sub_001E1970, is skipped while it is on."""
+(loc_00019D09). The other damage route, sub_001E1970, is skipped while it is on.
+Grabs that catch Ryu mid-attack skip all that: the grabber links itself to him (its player block +0x6B0/+0x6B1,
++0x6B8 = the held object's index) and sub_000299D0 then forces the held one's move (+0x6B6, sub_0002B6E0).
+There ngb_auto_block_grab() lets go of Ryu instead (recomp_0001.c, loc_00029AE5)."""
 import os
 import pathlib
 
@@ -42,6 +45,21 @@ DMG_NEW = ("    if (ngb_auto_block_on())   /* " + MARK + ": Auto Block, no damag
            "    else {\n"
            "    PUSH32(esp, 0x000199F5u); RECOMP_ABI_CALL(0x001E1970u, sub_001E1970); /* call 0x001E1970 */\n"
            "    }\n")
+
+GRAB_OLD = "loc_00029AE5: ;\n"
+GRAB_NEW = ("loc_00029AE5: ;\n"
+            "    if (ngb_auto_block_grab(ebp, eax))   /* " + MARK + ": Auto Block, a grab on Ryu let go */\n"
+            "        goto loc_00029B0E;\n")
+g1 = repo / "src/recomp/gen/recomp_0001.c"
+s1 = g1.read_text()
+if MARK not in s1:
+    assert s1.count(GRAB_OLD) == 1
+    s1 = s1.replace(GRAB_OLD, GRAB_NEW)
+    s1 = s1.replace('#include "recomp_funcs.h"\n', '#include "recomp_funcs.h"\n'
+                    "int ngb_auto_block_grab(uint32_t victim, uint32_t holder);   /* src/intercept.c: Auto Block */\n", 1)
+    assert "int ngb_auto_block_grab" in s1
+    g1.write_text(s1)
+print("grab site", s1.count(MARK))
 
 if MARK not in s:
     for name in ("sub_00018A60", "sub_00019999"):
